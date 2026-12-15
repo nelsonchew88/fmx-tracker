@@ -1,0 +1,41 @@
+# Rebuilds index.html from BigQuery when someone presses "Refresh data" on the page
+# (or "Run workflow" on the Actions tab). Free on a public project.
+# Needs three secrets in Settings > Secrets and variables > Actions:
+#   FMX_PAGE_PASSWORD  the page password
+#   GCP_SA_KEY         the read-only Google service account key (the whole JSON file)
+#   FMX_REFRESH_TOKEN  the GitHub key that lets the page's button start this job
+name: Refresh tracker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the page from BigQuery
+        run: node build-web.js --src-enc src.enc.json --out index.html
+        env:
+          FMX_PAGE_PASSWORD: ${{ secrets.FMX_PAGE_PASSWORD }}
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          FMX_REFRESH_TOKEN: ${{ secrets.FMX_REFRESH_TOKEN }}
+          FMX_REPO: ${{ github.repository }}
+      - name: Publish
+        run: |
+          git config user.name "FMX tracker refresh"
+          git config user.email "fmx-tracker@localhost"
+          git add index.html
+          git commit -q -m "Refresh data" || { echo "No change"; exit 0; }
+          git push -q

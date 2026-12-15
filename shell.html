@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>FMX warehouse tracker</title>
+<style>
+/*FONTS*/
+:root{color-scheme:light;
+--color-fg:#1c1b19;--color-fg-muted:#6c665c;--color-bg:#f6f3ee;--color-panel:#ece7de;--color-border-line:#d8d1c5;
+--color-ok:#3f6b4a;--color-warn:#9a5b10;--color-bad:#a3341f;
+--cds-chart-grid:#e3ddd2;--cds-chart-axis:#b3aa9b;--cds-chart-muted:#b9ae9c;--cds-chart-status-critical:#a3341f;--cds-text-secondary:#6c665c;
+--cds-surface-popover:#fffdf9;--cds-border:#d8d1c5;--cds-shadow-popover:0 6px 18px rgba(40,30,20,.14);--cds-radius:2px;
+--font-anthropic-sans:"FX Sans","Segoe UI",system-ui,sans-serif;--font-anthropic-serif:"FX Serif",Georgia,serif;
+--fmx-c1:#1d5e94;--fmx-c2:#4f9bd1}
+*{box-sizing:border-box}
+html{background:#f6f3ee}
+body{margin:0;background:#f6f3ee;color:#1c1b19;font:16px/1.5 var(--font-anthropic-sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
+::selection{background:#f0d2c9}
+.snap{margin:0;padding:9px max(4.5vw,18px);background:#1c1b19;color:#e9e4da;font-size:13.5px;line-height:1.45;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.snap span{flex:1 1 320px}
+.snap button{font:600 13.5px var(--font-anthropic-sans);min-height:34px;padding:0 16px;border:1px solid #e9e4da;border-radius:0;background:transparent;color:#f6f3ee;cursor:pointer;transition:background .15s ease-out,color .15s ease-out}
+.snap button:hover:not(:disabled){background:#f6f3ee;color:#1c1b19}
+.snap button:disabled{opacity:.6;cursor:progress}
+.snap button:focus-visible{outline:2px solid #de8a2f;outline-offset:2px}
+.snap .st{flex-basis:100%;color:#de8a2f;font-weight:600}
+.snap .st:empty{display:none}
+.gate{max-width:460px;margin:14vh auto 10vh;padding:0 20px}
+.gate .mast{font-size:13px;color:#4a463f;padding:9px 0 8px;border-top:3px double #1c1b19;border-bottom:.5px solid #1c1b19;margin-bottom:26px}
+.gate .mast b{color:#1c1b19}
+.gate h1{font:600 38px/1.05 var(--font-anthropic-serif);letter-spacing:-.012em;margin:0 0 12px}
+.gate p{color:#4a463f;margin:0}
+.gate label{display:block;font-weight:600;font-size:14px;margin:26px 0 6px}
+.gate input{width:100%;font:inherit;padding:11px 12px;border:1px solid #1c1b19;border-radius:0;background:#fffdf9;color:#1c1b19}
+.gate button{margin-top:14px;min-height:46px;padding:0 26px;font:600 16px var(--font-anthropic-sans);border:0;border-radius:0;background:#1c1b19;color:#f6f3ee;cursor:pointer;transition:background .15s ease-out}
+.gate button:hover{background:#a3341f}
+.gate input:focus-visible,.gate button:focus-visible{outline:2px solid #a3341f;outline-offset:2px}
+.gate .msg{color:#a3341f;min-height:1.5em;margin-top:10px;font-weight:600}
+.dash-skeleton{color:transparent!important;background:#ece7de}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+</head>
+<body>
+<p class="snap" id="snap" hidden></p>
+<form class="gate" id="gate" hidden>
+  <div class="mast"><b>JJ Pet Group</b> · FMX warehouse, KKIP Hexagon</div>
+  <h1>FMX warehouse tracker</h1>
+  <p>For JJ Pet Group and FMX only. Type the password you were given.</p>
+  <label for="pw">Password</label>
+  <input id="pw" type="password" autocomplete="current-password" required>
+  <button id="go" type="submit">Open</button>
+  <p class="msg" id="msg"></p>
+</form>
+<div id="dash-root"></div>
+<script>
+{
+const BLOB = /*BLOB*/null;
+const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+function makeDash(data) {
+  const calcs = {}, draws = {};
+  const api = {
+    colors: ['var(--fmx-c1)', 'var(--fmx-c2)', 'var(--cds-chart-status-critical)', 'var(--cds-chart-muted)'],
+    loader() {}, onData(fn) { fn(); }, params: () => ({}), setParams() {}, resetParams() {}, setLink() {}, refresh() {},
+    calc(id, spec) { calcs[id] = spec; },
+    draw(name, fn) { draws[name] = fn; },
+    data(id) {
+      if (data[id]) return { status: 'ok', data: data[id], refreshing: false, truncated: false };
+      const c = calcs[id];
+      if (c) {
+        try { return { status: 'ok', data: c.fn(...c.inputs.map((i) => api.data(i).data)) }; }
+        catch (e) { console.error(id, e); return { status: 'error', data: null }; }
+      }
+      return { status: 'missing', data: [] };
+    },
+    run() {
+      for (const [name, fn] of Object.entries(draws)) {
+        document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => { try { fn(el); } catch (e) { console.error(name, e); } });
+      }
+    },
+  };
+  return api;
+}
+
+function mount(p) {
+  window.dash = makeDash(p.data);
+  const snap = document.getElementById('snap');
+  const when = new Date(p.generated);
+  const stamp = when.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const txt = document.createElement('span');
+  txt.textContent = 'Figures as of ' + stamp + ' (FMX’s Hatio WMS and JJ’s XeerSoft). '
+    + (p.refresh ? 'Press Refresh for the latest; it takes about 3 minutes.' : 'This copy changes only when JJ refreshes it.');
+  snap.replaceChildren(txt);
+  if (p.refresh) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Refresh data';
+    const st = document.createElement('span');
+    st.className = 'st';
+    st.setAttribute('role', 'status');
+    snap.append(btn, st);
+    btn.addEventListener('click', () => refreshData(p.refresh, btn, st));
+  }
+  snap.hidden = false;
+  const t = document.createElement('template');
+  t.innerHTML = p.page;
+  const scripts = [...t.content.querySelectorAll('script')];
+  scripts.forEach((s) => s.remove());
+  t.content.querySelectorAll('meta').forEach((m) => m.remove());
+  document.getElementById('dash-root').appendChild(t.content);
+  for (const s of scripts) {
+    const n = document.createElement('script');
+    n.textContent = '{\n' + s.textContent + '\n}';
+    document.body.appendChild(n);
+  }
+  window.dash.run();
+  let rt;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => window.dash.run(), 150); });
+}
+
+// Refresh: ask GitHub to rebuild the page from BigQuery, wait for the new copy, then reload it.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function refreshData(cfg, btn, st) {
+  const gh = (u, o = {}) => fetch('https://api.github.com/repos/' + cfg.repo + u, { ...o, headers: { accept: 'application/vnd.github+json', authorization: 'Bearer ' + cfg.token, ...(o.body ? { 'content-type': 'application/json' } : {}) } });
+  btn.disabled = true;
+  const say = (t) => { st.textContent = t; };
+  try {
+    const before = await (await fetch(location.pathname, { cache: 'no-store' })).text();
+    const t0 = Date.now() - 5000;
+    const r = await gh('/actions/workflows/' + cfg.workflow + '/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) });
+    if (r.status !== 204) throw new Error(r.status === 401 || r.status === 403 ? 'the refresh key has expired or was removed. Ask JJ to renew it.' : 'GitHub answered ' + r.status + '.');
+    say('Getting the latest figures from BigQuery…');
+    let run = null;
+    for (let i = 0; i < 60; i++) {
+      await sleep(5000);
+      const j = await (await gh('/actions/workflows/' + cfg.workflow + '/runs?per_page=5&event=workflow_dispatch')).json();
+      run = (j.workflow_runs || []).find((x) => Date.parse(x.created_at) >= t0) || run;
+      if (run && run.status === 'completed') break;
+    }
+    if (!run || run.status !== 'completed') throw new Error('it is taking longer than usual. Try reloading the page in a few minutes.');
+    if (run.conclusion !== 'success') throw new Error('the update did not finish (' + run.conclusion + '). The figures shown are unchanged.');
+    say('New figures ready. Publishing the page…');
+    for (let i = 0; i < 40; i++) {
+      await sleep(6000);
+      const now = await (await fetch(location.pathname, { cache: 'no-store' })).text();
+      if (now !== before) {
+        try { sessionStorage.setItem('fmx-pw', window.__fmxPw || ''); } catch (e) {}
+        location.reload();
+        return;
+      }
+    }
+    throw new Error('the new page is not showing yet. Reload in a minute.');
+  } catch (e) {
+    say('Refresh stopped: ' + (e.message || e));
+    btn.disabled = false;
+  }
+}
+
+async function openWith(pw) {
+  if (!BLOB.enc) return JSON.parse(new TextDecoder().decode(b64(BLOB.plain)));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(BLOB.salt), iterations: BLOB.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(BLOB.iv) }, key, b64(BLOB.ct));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+if (!window.d3) {
+  document.getElementById('dash-root').textContent = 'The chart library could not load. Check the internet connection and reload.';
+} else if (!BLOB.enc) {
+  openWith('').then(mount);
+} else {
+  const gate = document.getElementById('gate');
+  // After a Refresh the page reloads itself; reuse the password once so nobody has to type it again.
+  let saved = null;
+  try { saved = sessionStorage.getItem('fmx-pw'); sessionStorage.removeItem('fmx-pw'); } catch (e) {}
+  const tryOpen = async (pw) => { const p = await openWith(pw); window.__fmxPw = pw; gate.hidden = true; mount(p); };
+  if (saved) tryOpen(saved).catch(() => { gate.hidden = false; });
+  else { gate.hidden = false; document.getElementById('pw').focus(); }
+  gate.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const msg = document.getElementById('msg');
+    msg.textContent = 'Opening…';
+    try {
+      await tryOpen(document.getElementById('pw').value);
+      msg.textContent = '';
+    } catch (e) {
+      msg.textContent = 'That password did not work. Try again.';
+    }
+  });
+}
+}
+</script>
+</body>
+</html>
